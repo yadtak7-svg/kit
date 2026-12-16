@@ -1,7 +1,7 @@
-
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct {
     int Grid[9][9];
@@ -16,8 +16,14 @@ int get_block(int x, int y) {
     return (x / 3) * 3 + (y / 3);
 }
 
+/*
+    盤面が完成しているか判定する
+    すべてのマスが0であることは、
+    get_candidates及び、place_number
+    により条件を満たす数字のみを置いていることにより保証される
 
-// 盤面が完成しているか判定する
+*/
+
 bool is_complete(GRID *grid) {
     for (int i = 0; i < 9; i++) {
         for (int j = 0; j < 9; j++) {
@@ -140,22 +146,41 @@ bool dfs(GRID *grid) {
     // 確定処理だけで完成した場合
     if (is_complete(grid)) return true;
 
-    // MRVで選んだマスの候補を試す
-    for (int n = 1; n <= 9; n++) {
+    // 候補となる数字を配列に格納
+    int candidates[9];
+    int cnt = 0;
 
-        if (!(best_mask & (1 << (n - 1)))) continue;
+    for (int n = 1; n <= 9; n++) {
+        if (best_mask & (1 << (n - 1))) {
+            candidates[cnt++] = n;
+        }
+    }
+
+    // 同じ盤面のみの出力を避けるためcandidatesをランダムに並び替える
+    for (int i = cnt - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+
+        int temp = candidates[i];
+        candidates[i] = candidates[j];
+        candidates[j] = temp;
+    }
+
+    // 候補を試す
+    for (int i = 0; i < cnt; i++) {
+
+        int n = candidates[i];
 
         // 現在の盤面をコピーして仮定する
         GRID next = *grid;
 
         place_number(&next, best_row, best_col, n);
 
-        // 再帰的に探索
-        if (dfs(&next)) {
-            *grid = next;
-            return true;
-        }
+    // 再帰的に探索
+    if (dfs(&next)) {
+        *grid = next;
+        return true;
     }
+}
 
     // すべての候補で失敗
     return false;
@@ -190,6 +215,9 @@ void grid_print(int grid[9][9]) {
 
 
 int main() {
+
+    //乱数の初期意を設定する
+    srand((unsigned int)time(NULL));
 
     int input_size;
     int row, col, num;
@@ -250,7 +278,6 @@ int main() {
 
         // ブロックの重複チェック
         int block = get_block(row, col);
-
         if (initial_Grid.BLOCK[block][num - 1]) {
             printf("The number %d already exists in that block.\n", num);
             continue;
