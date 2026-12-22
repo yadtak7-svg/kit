@@ -1,17 +1,24 @@
-
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#define ROW_SIZE 9
+#define COL_SIZE 9
+
+//数独の盤面を管理する
 typedef struct
 {
-    int grid[9][9];
-    bool ROW[9][9];
-    bool COL[9][9];
-    bool BLOCK[9][9];
+    int grid[ROW_SIZE][COL_SIZE];
+    bool ROW[ROW_SIZE][COL_SIZE];
+    bool COL[COL_SIZE][ROW_SIZE];
+    bool BLOCK[ROW_SIZE][COL_SIZE];
 } GRID;
+
+//count_sudoku_solutionで用いる
+int solution_count = 0;
+GRID one_answer;
 
 
 // 関数のプロトタイプ宣言
@@ -19,17 +26,24 @@ int get_block(int x, int y);
 
 bool check_number(GRID *grid, int row, int col, int num);
 void place_number(GRID *grid, int row, int col, int num);
+void remove_number(GRID *grid, int row, int col);
 
 bool input_type1(GRID *grid);
 bool input_type2(GRID *grid);
 
 bool is_complete(GRID *sudoku);
+bool is_equal(const GRID *first_grid, const GRID *second_grid);
+
 int get_candidates(GRID *grid, int row, int col);
 int count_bits(int mask);
 void shuffle(int array[], int size);
+
 bool solve_sudoku(GRID *grid);
 
-void grid_print(int grid[9][9]);
+void count_sudoku_solution(GRID *grid);
+GRID make_sudoku_problem(GRID *grid);
+
+void grid_print(int grid[ROW_SIZE][COL_SIZE]);
 
 
 // メイン関数
@@ -45,9 +59,10 @@ int main()
     printf("If you want to display a randomly generated completed Sudoku grid, please enter 0.\n");
     printf("If you want to enter all the numbers manually, please enter 1.\n");
     printf("If you want to specify the row and column for each number, please enter 2.\n");
+    printf("If you want to solve sudoku problem, please enter 3.\n");
 
     if(scanf("%d", &command_type) != 1 ||
-       command_type < 0 || command_type > 2)
+       command_type < 0 || command_type > 3)
     {
         printf("Invalid input.\n");
         return 1;
@@ -67,6 +82,15 @@ int main()
     {
         printf("No solution exists.\n");
         return 1;
+    }
+
+    if(command_type == 3) 
+    {
+        solve_sudoku(&Grid);
+        Grid = make_sudoku_problem(&Grid);
+        grid_print(Grid.grid);
+
+        return 0;
     }
 
     // 数独を解く
@@ -98,9 +122,9 @@ int get_block(int x, int y)
 // 数字が配置可能か判定
 bool check_number(GRID *grid, int row, int col, int num)
 {
-    if(row < 0 || row >= 9 ||
-       col < 0 || col >= 9 ||
-       num < 1 || num > 9)
+    if(row < 0 || row >= ROW_SIZE ||
+       col < 0 || col >= COL_SIZE ||
+       num < 1 || num > COL_SIZE)
         return false;
 
     if(grid->grid[row][col] != 0)
@@ -117,7 +141,7 @@ bool check_number(GRID *grid, int row, int col, int num)
 }
 
 
-// 数字を配置し、管理配列を更新
+// 数字を配置し、GRIDを更新
 void place_number(GRID *grid, int row, int col, int num)
 {
     int block = get_block(row, col);
@@ -129,30 +153,44 @@ void place_number(GRID *grid, int row, int col, int num)
 }
 
 
+// 数字を削除し、GRIDを更新
+void remove_number(GRID *grid, int row, int col)
+{
+    int num = grid->grid[row][col];
+    int block = get_block(row, col);
+
+    if(num == 0)
+        return;
+
+    grid->grid[row][col] = 0;
+    grid->ROW[row][num - 1] = false;
+    grid->COL[col][num - 1] = false;
+    grid->BLOCK[block][num - 1] = false;
+}
+
+
 // すべての要素を0～9に対応させて入力
 bool input_type1(GRID *grid)
 {
     printf("Please enter 9 lines of 9 digits (0-9).\n");
     printf("Enter 0 for an empty cell.\n");
 
-    for(int i = 0; i < 9; i++)
+    for(int i = 0; i < ROW_SIZE; i++)
     {
         char input[256];
-
-        printf("Row %d: ", i + 1);
 
         if(fgets(input, sizeof(input), stdin) == NULL)
             return false;
 
         input[strcspn(input, "\r\n")] = '\0';
 
-        if(strlen(input) != 9)
+        if(strlen(input) != COL_SIZE)
         {
             printf("Invalid input. Each row must contain exactly 9 digits.\n");
             return false;
         }
 
-        for(int j = 0; j < 9; j++)
+        for(int j = 0; j < COL_SIZE; j++)
         {
             if(input[j] < '0' || input[j] > '9')
             {
@@ -186,7 +224,7 @@ bool input_type2(GRID *grid)
     printf("Please enter the specified number of elements.\n");
 
     if(scanf("%d", &input_size) != 1 ||
-       input_size < 0 || input_size > 81)
+       input_size < 0 || input_size > ROW_SIZE * COL_SIZE)
     {
         printf("Invalid input.\n");
         return false;
@@ -223,20 +261,20 @@ bool input_type2(GRID *grid)
 }
 
 
-// 盤面の完成判定
-bool is_complete(GRID *sudoku)
+// 数独の完成判定
+bool is_complete(GRID *grid)
 {
-    bool ROW[9][9] = {0};
-    bool COL[9][9] = {0};
-    bool BLOCK[9][9] = {0};
+    bool ROW[ROW_SIZE][COL_SIZE] = {0};
+    bool COL[COL_SIZE][ROW_SIZE] = {0};
+    bool BLOCK[ROW_SIZE][COL_SIZE] = {0};
 
-    for(int i = 0; i < 9; i++)
+    for(int i = 0; i < ROW_SIZE; i++)
     {
-        for(int j = 0; j < 9; j++)
+        for(int j = 0; j < COL_SIZE; j++)
         {
-            int num = sudoku->grid[i][j];
+            int num = grid->grid[i][j];
 
-            if(num < 1 || num > 9)
+            if(num < 1 || num > COL_SIZE)
                 return false;
 
             int block = get_block(i, j);
@@ -256,13 +294,28 @@ bool is_complete(GRID *sudoku)
 }
 
 
+// GRIDの等価比較
+bool is_equal(const GRID *first_grid, const GRID *second_grid)
+{
+    for(int i = 0; i < ROW_SIZE; i++)
+    {
+        for(int j = 0; j < COL_SIZE; j++)
+        {
+            if(first_grid->grid[i][j] != second_grid->grid[i][j])
+                return false;
+        }
+    }
+
+    return true;
+}
+
 // 候補数字をビットマスクで取得
 int get_candidates(GRID *grid, int row, int col)
 {
     int mask = 0;
     int block = get_block(row, col);
 
-    for(int n = 0; n < 9; n++)
+    for(int n = 0; n < COL_SIZE; n++)
     {
         if(!grid->ROW[row][n] &&
            !grid->COL[col][n] &&
@@ -312,7 +365,7 @@ bool solve_sudoku(GRID *grid)
     if(is_complete(grid))
         return true;
 
-    int min_candidates = 10;
+    int min_candidates = COL_SIZE + 1;
     int best_row = -1;
     int best_col = -1;
     int best_mask = 0;
@@ -322,14 +375,14 @@ bool solve_sudoku(GRID *grid)
     {
         bool changed = false;
 
-        min_candidates = 10;
+        min_candidates = COL_SIZE + 1;
         best_row = -1;
         best_col = -1;
         best_mask = 0;
 
-        for(int i = 0; i < 9; i++)
+        for(int i = 0; i < ROW_SIZE; i++)
         {
-            for(int j = 0; j < 9; j++)
+            for(int j = 0; j < COL_SIZE; j++)
             {
                 if(grid->grid[i][j] != 0)
                     continue;
@@ -381,10 +434,10 @@ bool solve_sudoku(GRID *grid)
         return true;
 
     // ビットマスクから候補数字を配列に格納
-    int candidates[9];
+    int candidates[COL_SIZE];
     int candidate_count = 0;
 
-    for(int n = 1; n <= 9; n++)
+    for(int n = 1; n <= COL_SIZE; n++)
     {
         if(best_mask & (1 << (n - 1)))
         {
@@ -419,12 +472,189 @@ bool solve_sudoku(GRID *grid)
 }
 
 
-// 盤面を表示
-void grid_print(int grid[9][9])
+// 盤面から作れる解の個数を最大2個まで求める
+void count_sudoku_solution(GRID *grid)
 {
-    for(int i = 0; i < 9; i++)
+    // 異なる2つの解が見つかっていれば終了
+    if(solution_count >= 2)
+        return;
+
+    // すでに完成している場合
+    if(is_complete(grid))
     {
-        for(int j = 0; j < 9; j++)
+        if(solution_count == 0)
+        {
+            one_answer = *grid;
+            solution_count = 1;
+        }
+        else if(!is_equal(&one_answer, grid))
+        {
+            solution_count = 2;
+        }
+
+        return;
+    }
+
+    int min_candidates;
+    int best_row;
+    int best_col;
+    int best_mask;
+
+    // 候補が1つのマスを優先的に確定する
+    while(true)
+    {
+        bool changed = false;
+
+        min_candidates = COL_SIZE + 1;
+        best_row = -1;
+        best_col = -1;
+        best_mask = 0;
+
+        for(int i = 0; i < ROW_SIZE; i++)
+        {
+            for(int j = 0; j < COL_SIZE; j++)
+            {
+                if(grid->grid[i][j] != 0)
+                    continue;
+
+                int mask = get_candidates(grid, i, j);
+                int cnt = count_bits(mask);
+
+                // 候補が存在しない場合
+                if(cnt == 0)
+                    return;
+
+                // 候補が1つの場合
+                if(cnt == 1)
+                {
+                    int num = 1;
+
+                    while(!(mask & (1 << (num - 1))))
+                        num++;
+
+                    place_number(grid, i, j, num);
+
+                    changed = true;
+                    break;
+                }
+
+                // MRVで候補数が最小のマスを記録
+                if(cnt < min_candidates)
+                {
+                    min_candidates = cnt;
+                    best_row = i;
+                    best_col = j;
+                    best_mask = mask;
+                }
+            }
+
+            if(changed)
+                break;
+        }
+
+        if(changed)
+            continue;
+
+        break;
+    }
+
+    // 強制確定だけで完成した場合
+    if(is_complete(grid))
+    {
+        if(solution_count == 0)
+        {
+            one_answer = *grid;
+            solution_count = 1;
+        }
+        else if(!is_equal(&one_answer, grid))
+        {
+            solution_count = 2;
+        }
+
+        return;
+    }
+
+    // 候補数字を配列に格納
+    int candidates[COL_SIZE];
+    int candidate_count = 0;
+
+    for(int n = 1; n <= COL_SIZE; n++)
+    {
+        if(best_mask & (1 << (n - 1)))
+            candidates[candidate_count++] = n;
+    }
+
+    // 候補をシャッフル
+    shuffle(candidates, candidate_count);
+
+    // DFS
+    for(int i = 0; i < candidate_count; i++)
+    {
+        if(solution_count >= 2)
+            return;
+
+        GRID next = *grid;
+
+        place_number(&next, best_row, best_col, candidates[i]);
+
+        count_sudoku_solution(&next);
+    }
+}
+
+
+// 完成済みの数独をもとに、空白を含む数独を作成する
+GRID make_sudoku_problem(GRID *grid)
+{
+    GRID return_grid = *grid;
+
+    // 完成済みの数独でなければ、そのまま返す
+    if(!is_complete(&return_grid))
+        return return_grid;
+
+    // 全マスの位置を配列に格納
+    int positions[ROW_SIZE * COL_SIZE];
+
+    for(int i = 0; i < ROW_SIZE * COL_SIZE; i++)
+        positions[i] = i;
+
+    // 削除するマスの順番をランダムにする
+    shuffle(positions, ROW_SIZE * COL_SIZE);
+
+    // 各マスについて削除できるか試す
+    for(int i = 0; i < ROW_SIZE * COL_SIZE; i++)
+    {
+        int row = positions[i] / COL_SIZE;
+        int col = positions[i] % COL_SIZE;
+
+        // 現在の盤面をコピー
+        GRID tmp = return_grid;
+
+        // コピーした盤面から数字を削除
+        remove_number(&tmp, row, col);
+
+        // 解の個数を数えるため初期化
+        solution_count = 0;
+
+        // 解の個数を最大2個まで調べる
+        count_sudoku_solution(&tmp);
+
+        // 解が1つだけなら、実際の盤面からも削除
+        if(solution_count == 1)
+        {
+            remove_number(&return_grid, row, col);
+        }
+    }
+
+    return return_grid;
+}
+    
+
+// 盤面を表示
+void grid_print(int grid[ROW_SIZE][COL_SIZE])
+{
+    for(int i = 0; i < ROW_SIZE; i++)
+    {
+        for(int j = 0; j < COL_SIZE; j++)
         {
             if(j > 0)
             {
